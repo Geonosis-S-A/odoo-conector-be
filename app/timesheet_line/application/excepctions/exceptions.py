@@ -44,6 +44,14 @@ class TimesheetNotFoundError(TimesheetDomainError):
         super().__init__(message)
 
 
+class TimesheetNotOwnedError(TimesheetDomainError):
+    """Error cuando alguien intenta editar una línea que no es suya, o pasársela
+    a otra persona."""
+
+    def __init__(self):
+        super().__init__("Solo podés editar tus propias horas.")
+
+
 class EmployeeNotFoundError(TimesheetDomainError):
     """Error cuando no se encuentra un empleado."""
 

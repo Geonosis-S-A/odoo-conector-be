@@ -67,6 +67,7 @@ from app.timesheet_line.application.excepctions.exceptions import (
     InvalidHoursError,
     DailyHoursLimitExceededError,
     TimesheetNotFoundError,
+    TimesheetNotOwnedError,
     TimesheetCreationError,
     TimesheetDomainError,
     TimesheetListError,
@@ -401,7 +402,7 @@ def edit_timesheet(
         if timesheet_id != req.id:
             raise TimesheetIdMismatchError(timesheet_id, req.id)
 
-        use_case = EditTimesheetUseCase(gateway)
+        use_case = EditTimesheetUseCase(gateway, current_user["user_id"])
         success = use_case.execute(req)
         return {"success": success}
     except TimesheetIdMismatchError as e:
@@ -410,6 +411,8 @@ def edit_timesheet(
         raise HTTPException(status_code=400, detail=e.message)
     except TimesheetNotFoundError as e:
         raise HTTPException(status_code=404, detail=e.message)
+    except TimesheetNotOwnedError as e:
+        raise HTTPException(status_code=403, detail=e.message)
     except TimesheetEditError as e:
         raise HTTPException(status_code=422, detail=e.message)
     except TimesheetDomainError as e:
