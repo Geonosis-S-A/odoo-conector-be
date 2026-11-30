@@ -9,6 +9,7 @@ from app.timesheet_line.application.excepctions.exceptions import (
     DailyHoursLimitExceededError,
     InvalidHoursError,
     TimesheetNotFoundError,
+    TimesheetNotOwnedError,
     TimesheetEditError,
 )
 
@@ -24,7 +25,7 @@ class TestEditTimesheetUseCase:
     @pytest.fixture
     def use_case(self, mock_gateway):
         """Fixture que proporciona el caso de uso con el gateway mockeado."""
-        return EditTimesheetUseCase(mock_gateway)
+        return EditTimesheetUseCase(mock_gateway, requester_employee_id=1)
 
     def test_edit_timesheet_success(self, use_case, mock_gateway):
         """Test que verifica la edición exitosa de una línea de timesheet."""
@@ -219,13 +220,13 @@ class TestTopeDeHorasPorDiaEnEdicion:
 
     def _setup(self, otras_horas):
         gw = Mock()
-        gw.get_by_id.return_value = Mock()
+        gw.get_by_id.return_value = Mock(employee_id=1)
         gw.update.return_value = True
         # La línea editada (id=1) también viene en el día: no debe contarse.
         gw.all.return_value = [Mock(id=1, hours=8.0)] + [
             Mock(id=100 + i, hours=h) for i, h in enumerate(otras_horas)
         ]
-        return EditTimesheetUseCase(gw), gw
+        return EditTimesheetUseCase(gw, requester_employee_id=1), gw
 
     def _req(self, hours):
         return EditTimesheetRequest(
@@ -247,3 +248,60 @@ class TestTopeDeHorasPorDiaEnEdicion:
         with pytest.raises(DailyHoursLimitExceededError):
             use_case.execute(self._req(9.0))
         gw.update.assert_not_called()
+
+
+class TestEditTimesheetOwnership:
+    """Solo se editan las horas propias (antes el PUT no validaba propiedad)."""
+
+    @staticmethod
+    def _gateway(line_owner: int):
+        gw = Mock()
+        gw.all.return_value = []
+        gw.get_by_id.return_value = DetailedTimesheetLine(
+            id=1,
+            name="x",
+            employee_id=line_owner,
+            project=Project(id=1, name="P"),
+            task=None,
+            hours=8.0,
+            date=date(2024, 3, 20),
+            validated=False,
+        )
+        gw.update.return_value = True
+        return gw
+
+    @staticmethod
+    def _req(employee_id: int):
+        return EditTimesheetRequest(
+            id=1,
+            name="x",
+            employee_id=employee_id,
+            project_id=1,
+            hours=4.0,
+            date=date(2024, 3, 20),
+            validated=False,
+        )
+
+    def test_no_puede_editar_una_linea_ajena(self):
+        gw = self._gateway(line_owner=2)
+        with pytest.raises(TimesheetNotOwnedError):
+            EditTimesheetUseCase(gw, requester_employee_id=1).execute(self._req(1))
+        gw.update.assert_not_called()
+
+    def test_no_puede_pasar_su_linea_a_otra_persona(self):
+        gw = self._gateway(line_owner=1)
+        with pytest.raises(TimesheetNotOwnedError):
+            EditTimesheetUseCase(gw, requester_employee_id=1).execute(self._req(2))
+        gw.update.assert_not_called()
+
+    def test_no_puede_reasignar_una_linea_ajena_a_si_mismo_ni_al_de_servicio(self):
+        # Línea de otra persona, body con el id del que edita: la línea sigue siendo ajena.
+        gw = self._gateway(line_owner=2)
+        with pytest.raises(TimesheetNotOwnedError):
+            EditTimesheetUseCase(gw, requester_employee_id=1).execute(self._req(1))
+
+    def test_edita_su_propia_linea_con_una_sola_lectura_a_odoo(self):
+        gw = self._gateway(line_owner=1)
+        assert EditTimesheetUseCase(gw, requester_employee_id=1).execute(self._req(1))
+        gw.get_by_id.assert_called_once_with(1)
+        gw.update.assert_called_once()
