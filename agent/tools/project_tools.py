@@ -3,8 +3,9 @@ from langchain.tools import tool, ToolRuntime
 import json
 from datetime import date, datetime
 from app.shared.infra.external.odoo.odoo_client import get_odoo_connection
-from app.project.infra.external.odd_project_gateway import OdooProjectGateway
-from app.project.application.use_cases.obtener_proyectos import ObtenerProyectosUseCase
+from app.project.application.use_cases.obtener_proyectos_asignados import (
+    ObtenerProyectosAsignadosUseCase,
+)
 from app.task.infra.external.odoo_task_gateway import OdooTaskGateway
 from rapidfuzz import process, fuzz
 
@@ -30,6 +31,26 @@ from app.timesheet_line.application.excepctions.exceptions import (
     TimesheetCreationError,
     TimesheetNotFoundError,
 )
+
+
+@dataclass
+class Context:
+    """Custom runtime context schema."""
+
+    employee_id: int
+
+
+def _projects_for_employee(employee_id: int):
+    """Proyectos de la persona: asignados (vigentes) más los que gerencia o de los
+    que es PM. Misma regla que ``GET /projects/`` y que la validación de la carga
+    de horas: el asistente no lista ni sugiere proyectos ajenos."""
+    odoo_connection = get_odoo_connection()
+    user_id = OdooEmployeeGateway(odoo_connection).get_user_id_by_employee_id(
+        employee_id
+    )
+    return ObtenerProyectosAsignadosUseCase(
+        OdooProjectAssignmentGateway(odoo_connection)
+    ).execute(employee_id, user_id)
 
 
 # ============================================================================
@@ -90,24 +111,20 @@ def _flatten_tasks(tasks_list, parent_path="", depth=0):
 
 
 @tool
-def search_project_by_name(name: str) -> str:
-    """Search a project by name using fuzzy matching. Returns a list of projects that match the name.
+def search_project_by_name(runtime: ToolRuntime[Context], name: str) -> str:
+    """Search a project by name using fuzzy matching among the projects of the current
+    employee (assigned to them, or that they manage / are PM of). Returns a list of
+    projects that match the name.
 
     Args:
+        runtime: Runtime context containing employee_id
         name: The project name to search for
-        threshold: Minimum similarity score (0-100). Default is 60.
     """
     try:
         threshold: int = 20
-        # Obtener la conexión a Odoo
-        odoo_connection = get_odoo_connection()
 
-        # Crear el gateway y el use case
-        gateway = OdooProjectGateway(odoo_connection)
-        use_case = ObtenerProyectosUseCase(gateway)
-
-        # Obtener todos los proyectos
-        projects = use_case.execute()
+        # Solo los proyectos de la persona que consulta
+        projects = _projects_for_employee(runtime.context.employee_id)
 
         if not projects:
             return "No hay proyectos disponibles."
@@ -157,18 +174,15 @@ def search_project_by_name(name: str) -> str:
 
 
 @tool
-def get_all_projects() -> str:
-    """Get all available projects from Odoo."""
+def get_all_projects(runtime: ToolRuntime[Context]) -> str:
+    """Get the projects of the current employee: the ones assigned to them plus the
+    ones they manage or are PM of. It never returns projects of other people.
+
+    Args:
+        runtime: Runtime context containing employee_id
+    """
     try:
-        # Obtener la conexión a Odoo
-        odoo_connection = get_odoo_connection()
-
-        # Crear el gateway y el use case
-        gateway = OdooProjectGateway(odoo_connection)
-        use_case = ObtenerProyectosUseCase(gateway)
-
-        # Obtener todos los proyectos
-        projects = use_case.execute()
+        projects = _projects_for_employee(runtime.context.employee_id)
 
         if not projects:
             return "No hay proyectos disponibles."
@@ -290,13 +304,6 @@ def search_task_in_project(project_id: int, task_name: str) -> str:
 
     except Exception as e:
         return f"Error al buscar tareas en el proyecto {project_id}: {str(e)}"
-
-
-@dataclass
-class Context:
-    """Custom runtime context schema."""
-
-    employee_id: int
 
 
 def _parse_date(date_str: str) -> date:
@@ -423,13 +430,20 @@ def build_summary_from_entries(
 
 
 @tool
-def prepare_summary(entries_json: str, excluded_holidays_json: str = "") -> str:
+def prepare_summary(
+    runtime: ToolRuntime[Context], entries_json: str, excluded_holidays_json: str = ""
+) -> str:
     """Prepara un resumen de las entradas de timesheet antes de crearlas.
-    
+
     Esta herramienta DEBE ser llamada obligatoriamente antes de create_timesheet_entries.
     No escribe en la base de datos; solo valida los datos y los devuelve formateados.
-    
+    Rechaza el pedido (success=false) si la persona no está asignada al proyecto en esa
+    fecha (ni lo gerencia / es su PM) o si algún día superaría el máximo de horas por día
+    (24 h por persona, contando lo ya cargado): en ese caso NO se debe llamar a
+    create_timesheet_entries; hay que explicarle el motivo a la persona y pedirle que ajuste.
+
     Args:
+        runtime: Runtime context containing employee_id
         entries_json: JSON string con array de entradas. Cada entrada debe tener:
                      - project_id (int): ID del proyecto
                      - task_id (int | null): ID de la tarea (opcional)
@@ -544,6 +558,29 @@ def prepare_summary(entries_json: str, excluded_holidays_json: str = "") -> str:
                     ensure_ascii=False,
                 )
 
+        # Asignación al proyecto y tope de horas por día: se validan ANTES de mostrar
+        # el resumen para que la persona no apruebe algo que después se rechaza.
+        # Mismas reglas (y mismo código) que la carga.
+        requests = [
+            CargarHorasRequest(
+                name=None,
+                employee_id=runtime.context.employee_id,
+                project_id=e["proyecto_id"],
+                hours=e["horas"],
+                date=date.fromisoformat(e["fecha"]),
+                task_id=e["tarea_id"],
+            )
+            for e in entradas_formateadas
+        ]
+        validator = CargarHorasUseCase(
+            OdooTimesheetLineGateway(odoo),
+            OdooProjectAssignmentGateway(odoo),
+            OdooEmployeeGateway(odoo),
+        )
+        for req in requests:
+            validator.validate_assignment(req)
+        validator.validate_daily_limit(requests)
+
         # Construir resumen (reutiliza build_summary_from_entries para incluir feriados excluidos)
         resumen_para_mostrar = build_summary_from_entries(
             entries_json, excluded_holidays_json=excluded_holidays_json or ""
@@ -554,6 +591,26 @@ def prepare_summary(entries_json: str, excluded_holidays_json: str = "") -> str:
                 "success": True,
                 "entradas": entradas_formateadas,
                 "resumen_para_mostrar": resumen_para_mostrar,
+            },
+            ensure_ascii=False,
+        )
+
+    except DailyHoursLimitExceededError as e:
+        return json.dumps(
+            {
+                "success": False,
+                "error": "Máximo de horas por día superado",
+                "message": str(e),
+            },
+            ensure_ascii=False,
+        )
+
+    except EmployeeNotAssignedToProjectError as e:
+        return json.dumps(
+            {
+                "success": False,
+                "error": "Sin asignación al proyecto",
+                "message": str(e),
             },
             ensure_ascii=False,
         )

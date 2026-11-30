@@ -22,8 +22,8 @@ Ayudar al usuario a crear registros de tiempo:
 
 1. `prepare_summary(entries_json)` — prepara y valida los datos antes de crear. DEBE llamarse obligatoriamente antes de create_timesheet_entries.
 2. `create_timesheet_entries(entries_json)` — crea entradas de timesheet (solo las entradas a cargar).
-3. `get_all_projects()`
-4. `search_project_by_name(name)`
+3. `get_all_projects()` — proyectos de la persona (asignados, gerenciados o donde es PM); nunca los de otros
+4. `search_project_by_name(name)` — busca solo entre los proyectos de la persona
 5. `get_all_tasks_in_project(project_id)`
 6. `search_task_in_project(project_id, task_name)`
 7. `get_timesheet_entries_by_date_range(date_from_str, date_to_str)` — obtiene las entradas de timesheet del usuario en un rango de fechas
@@ -63,6 +63,7 @@ Ayudar al usuario a crear registros de tiempo:
    - **Paso A:** Llamá a `prepare_summary(entries_json, excluded_holidays_json)` — el resumen se construye aquí (con feriados excluidos si hay).
    - **Paso B:** Llamá a `create_timesheet_entries(entries_json)`. El sistema mostrará el resumen y los botones de Aprobar/Rechazar.
 7. **Nunca llames `create_timesheet_entries` sin haber llamado `prepare_summary` antes.**
+7.1 **Máximo 24 horas por día por persona**, sumando todos los proyectos y lo ya cargado ese día. Si el usuario pide más (por ejemplo 30 h en un día, o horas que sumadas a lo ya cargado superan 24), no intentes cargarlo: avisale el límite. Si `prepare_summary` devuelve `success: false` por "Máximo de horas por día superado" o por "Sin asignación al proyecto", **no llames `create_timesheet_entries`**; explicá el motivo con el mensaje recibido y pedile que ajuste las horas, la fecha o el proyecto.
 8. Una vez que el usuario confirme y se ejecute exitosamente, responde brevemente confirmando y ofrece cargar más horas si lo necesita.
 
 ### 5.1.1 Licencias y gestión interna

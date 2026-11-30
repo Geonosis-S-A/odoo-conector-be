@@ -46,7 +46,27 @@ class CargarHorasUseCase:
         )
         return any(uid == user_id for uid, _ in approvers.get(req.project_id, []))
 
-    def _validate_daily_limit(self, requests: list[CargarHorasRequest]) -> None:
+    def validate_assignment(self, req: CargarHorasRequest) -> None:
+        """Lanza ``EmployeeNotAssignedToProjectError`` si la persona no está
+        asignada al proyecto en la fecha de la línea ni lo gerencia / es su PM."""
+        if self._can_load_hours(req):
+            return
+        # Sólo en el camino de error: datos para explicar el motivo.
+        raise EmployeeNotAssignedToProjectError(
+            req.employee_id,
+            req.project_id,
+            project_name=self.project_assignment_gateway.get_project_name(
+                req.project_id
+            ),
+            assigned_from=(
+                self.project_assignment_gateway.get_assignment_start_date(
+                    req.employee_id, req.project_id
+                )
+            ),
+            requested_date=req.date,
+        )
+
+    def validate_daily_limit(self, requests: list[CargarHorasRequest]) -> None:
         """Ninguna persona puede superar MAX_HOURS_PER_DAY en un día, contando lo
         ya cargado más todo el lote que se está creando."""
         requested: dict[tuple[int, date], float] = {}
@@ -94,21 +114,7 @@ class CargarHorasUseCase:
             if req.hours < 0:
                 raise InvalidHoursError(req.hours)
 
-            if not self._can_load_hours(req):
-                # Sólo en el camino de error: datos para explicar el motivo.
-                raise EmployeeNotAssignedToProjectError(
-                    req.employee_id,
-                    req.project_id,
-                    project_name=self.project_assignment_gateway.get_project_name(
-                        req.project_id
-                    ),
-                    assigned_from=(
-                        self.project_assignment_gateway.get_assignment_start_date(
-                            req.employee_id, req.project_id
-                        )
-                    ),
-                    requested_date=req.date,
-                )
+            self.validate_assignment(req)
 
             timesheet_line = TimesheetLine.from_request(
                 id=None,
@@ -121,7 +127,7 @@ class CargarHorasUseCase:
             )
             timesheet_lines.append(timesheet_line)
 
-        self._validate_daily_limit(requests)
+        self.validate_daily_limit(requests)
 
         # Crear todas las líneas en batch
         line_ids = self.timesheet_line_gateway.create(timesheet_lines)
