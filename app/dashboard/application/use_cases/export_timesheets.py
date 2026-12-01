@@ -282,7 +282,7 @@ class ExportTimesheetsByTeamUseCase:
 
         # Construir lista de columnas base
         base_columns = (
-            ["empleado", "proyecto", "tarea"]
+            ["empleado", "proyecto", "origen", "tarea"]
             + [f"subtarea_{i + 1}" for i in range(max_depth - 1)]
             + ["fecha", "mes", "año", "cantidad"]
         )

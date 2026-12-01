@@ -89,6 +89,10 @@ class TestExportHojas:
         assert list(sheets["Horas"]["proyecto"]) == ["Proyecto"]
         assert list(sheets["Equipo en otros proyectos"]["proyecto"]) == ["Ajeno"]
         assert len(sheets["Horas"]) + len(sheets["Equipo en otros proyectos"]) == 2
+        assert list(sheets["Horas"]["origen"]) == ["En mis proyectos"]
+        assert list(sheets["Equipo en otros proyectos"]["origen"]) == [
+            "Equipo en otros proyectos"
+        ]
 
     def test_resumen_totaliza_por_origen(self):
         propio = {**LINE, "id": 1}
