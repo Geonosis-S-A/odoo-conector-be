@@ -98,6 +98,11 @@ class TimesheetLineGateway(ABC):
         self, employee_ids: list[int], date_from: date, date_to: date, requester_user_id: int
     ) -> List[Dict[str, Any]]: ...
 
+    @abstractmethod
+    def get_managed_project_ids(self, requester_user_id: int) -> list[int]:
+        """Ids de proyectos donde el usuario es gerente (user_id) o PM."""
+        ...
+
 
 class TimesheetLineNotificationRepository(ABC):
     @abstractmethod

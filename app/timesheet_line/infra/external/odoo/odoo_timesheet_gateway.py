@@ -656,21 +656,9 @@ class OdooTimesheetLineGateway(TimesheetLineGateway):
         except Exception as e:
             raise Exception(f"Error al obtener timesheet por tarea/proyecto: {str(e)}")
 
-    def all_by_employees_with_requester_user_id(
-        self,
-        employee_ids: list[int],
-        date_from: date,
-        date_to: date,
-        requester_user_id: int,
-    ) -> List[Dict[str, Any]]:
-        """
-        Obtiene líneas de timesheet que cumplen una de estas condiciones:
-        1. Pertenecen a empleados específicos (employee_ids)
-        2. Pertenecen a proyectos donde requester_user_id es gerente o PM
-        """
-        # Primero obtenemos los proyectos donde el requester_user_id es gerente
-        # (user_id) o Project Manager (x_project_manager_id)
-        managed_projects = self.odoo_client["models"].execute_kw(
+    def get_managed_project_ids(self, requester_user_id: int) -> list[int]:
+        """Proyectos donde el usuario es gerente (user_id) o PM (x_project_manager_id)."""
+        return self.odoo_client["models"].execute_kw(
             self.odoo_client["ODOO_DB"],
             self.odoo_client["uid"],
             self.odoo_client["ODOO_PASSWORD"],
@@ -684,6 +672,20 @@ class OdooTimesheetLineGateway(TimesheetLineGateway):
                 ]
             ],
         )
+
+    def all_by_employees_with_requester_user_id(
+        self,
+        employee_ids: list[int],
+        date_from: date,
+        date_to: date,
+        requester_user_id: int,
+    ) -> List[Dict[str, Any]]:
+        """
+        Obtiene líneas de timesheet que cumplen una de estas condiciones:
+        1. Pertenecen a empleados específicos (employee_ids)
+        2. Pertenecen a proyectos donde requester_user_id es gerente o PM
+        """
+        managed_projects = self.get_managed_project_ids(requester_user_id)
 
         # Construir dominio con lógica OR correcta
         domain = [

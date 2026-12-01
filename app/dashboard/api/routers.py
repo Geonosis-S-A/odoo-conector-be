@@ -411,10 +411,11 @@ async def export_timesheets(
         employee_price_repository,
         dolar_value=dolar_value,
     )
-    timesheet_lines_df = use_case.execute(date_from, date_to)
+    sheets = use_case.execute_sheets(date_from, date_to)
     output = io.BytesIO()
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
-        timesheet_lines_df.to_excel(writer, index=False, sheet_name="Horas")
+        for sheet_name, sheet_df in sheets.items():
+            sheet_df.to_excel(writer, index=False, sheet_name=sheet_name)
 
     output.seek(0)
 

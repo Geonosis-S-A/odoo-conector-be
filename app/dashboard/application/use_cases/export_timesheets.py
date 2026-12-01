@@ -15,6 +15,11 @@ import pandas as pd
 
 
 PERSONAL_TIME_TASK_NAME = "gestion interna"
+ORIGEN_PROPIO = "En mis proyectos"
+ORIGEN_EQUIPO_OTROS = "Equipo en otros proyectos"
+SHEET_HORAS = "Horas"
+SHEET_EQUIPO_OTROS = "Equipo en otros proyectos"
+SHEET_RESUMEN = "Resumen"
 
 
 def _normalize(name: str) -> str:
@@ -95,7 +100,18 @@ class ExportTimesheetsByTeamUseCase:
             max_depth = max(max_depth, len(hierarchy))
         return max_depth
 
-    def execute(self, date_from: date, date_to: date):
+    def execute(self, date_from: date, date_to: date) -> pd.DataFrame:
+        """Hoja principal: horas de todos en los proyectos del manager."""
+        return self.execute_sheets(date_from, date_to)[SHEET_HORAS]
+
+    def execute_sheets(self, date_from: date, date_to: date) -> Dict[str, pd.DataFrame]:
+        """Devuelve las hojas del Excel.
+
+        - Horas: lo trabajado en los proyectos que el manager gerencia o es PM.
+        - Equipo en otros proyectos: horas de su equipo (jerarquía) en proyectos
+          que no gerencia. Vacía para un PM puro.
+        - Resumen: horas por origen, empleado y proyecto.
+        """
         manager_user_id = self.employee_gateway.get_user_id_by_employee_id(
             self.manager_employee_id
         )
@@ -117,6 +133,10 @@ class ExportTimesheetsByTeamUseCase:
             self.timesheet_line_gateway.all_by_employees_with_requester_user_id(
                 team_employee_ids, date_from, date_to, manager_user_id
             )
+        )
+
+        managed_ids = set(
+            self.timesheet_line_gateway.get_managed_project_ids(manager_user_id)
         )
 
         # Obtener precios de empleados si el repositorio está disponible
@@ -170,9 +190,19 @@ class ExportTimesheetsByTeamUseCase:
                 tasks_info.update(parent_tasks_info)
 
         df = pd.DataFrame(timesheet_lines)
+        if df.empty:
+            df = pd.DataFrame(
+                columns=[
+                    "employee_id", "project_id", "task_id", "date", "unit_amount",
+                    "name", "create_date", "validated",
+                ]
+            )
 
         df["empleado"] = df["employee_id"].apply(lambda x: x[1])
         df["proyecto"] = df["project_id"].apply(lambda x: x[1])
+        df["origen"] = df["project_id"].apply(
+            lambda x: ORIGEN_PROPIO if x[0] in managed_ids else ORIGEN_EQUIPO_OTROS
+        )
 
         # Agregar columna de costo por hora si hay datos de precios disponibles
         if price_index:
@@ -274,4 +304,26 @@ class ExportTimesheetsByTeamUseCase:
         reorder_columns = base_columns
         df = df.sort_values(by="empleado")
         df = df.sort_values(by="fecha")
-        return df[reorder_columns]
+
+        propio = df["origen"] == ORIGEN_PROPIO
+        resumen = (
+            df.groupby(["origen", "empleado", "proyecto"], as_index=False)["cantidad"]
+            .sum()
+            .rename(columns={"cantidad": "horas"})
+        )
+        totales = (
+            resumen.groupby("origen", as_index=False)["horas"]
+            .sum()
+            .assign(empleado="TOTAL", proyecto="")
+        )
+        resumen = pd.concat([resumen, totales], ignore_index=True)
+        resumen["_orden"] = resumen["empleado"].eq("TOTAL")
+        resumen = resumen.sort_values(["origen", "_orden", "empleado", "proyecto"])[
+            ["origen", "empleado", "proyecto", "horas"]
+        ]
+
+        return {
+            SHEET_HORAS: df[propio][reorder_columns],
+            SHEET_EQUIPO_OTROS: df[~propio][reorder_columns],
+            SHEET_RESUMEN: resumen,
+        }

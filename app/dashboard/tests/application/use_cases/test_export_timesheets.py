@@ -28,6 +28,7 @@ class TestExportTimesheetsByTeamUseCase:
         timesheet = Mock()
         timesheet.get_team_users.return_value = [{"id": 1}, {"id": 2}]
         timesheet.all_by_employees_with_requester_user_id.return_value = [LINE]
+        timesheet.get_managed_project_ids.return_value = [152]
         employee = Mock()
         employee.get_user_id_by_employee_id.return_value = 42
         task = Mock()
@@ -65,6 +66,44 @@ class TestExportTimesheetsByTeamUseCase:
 from app.task.domain.models import TaskWithParentInfo
 
 
+class TestExportHojas:
+    """Hoja principal = proyectos propios; el equipo en proyectos ajenos va aparte."""
+
+    def _sheets(self, lines, managed=(152,)):
+        timesheet = Mock()
+        timesheet.get_team_users.return_value = [{"id": 7}]
+        timesheet.all_by_employees_with_requester_user_id.return_value = lines
+        timesheet.get_managed_project_ids.return_value = list(managed)
+        employee = Mock()
+        employee.get_user_id_by_employee_id.return_value = 42
+        assignment = Mock()
+        assignment.is_project_manager_only.return_value = False
+        uc = ExportTimesheetsByTeamUseCase(timesheet, employee, Mock(), 10, assignment)
+        return uc.execute_sheets(date(2024, 1, 1), date(2024, 1, 31))
+
+    def test_separa_propios_y_equipo_en_otros_sin_duplicar(self):
+        propio = {**LINE, "id": 1}
+        ajeno = {**LINE, "id": 2, "project_id": [999, "Ajeno"], "unit_amount": 3.0}
+        sheets = self._sheets([propio, ajeno])
+
+        assert list(sheets["Horas"]["proyecto"]) == ["Proyecto"]
+        assert list(sheets["Equipo en otros proyectos"]["proyecto"]) == ["Ajeno"]
+        assert len(sheets["Horas"]) + len(sheets["Equipo en otros proyectos"]) == 2
+
+    def test_resumen_totaliza_por_origen(self):
+        propio = {**LINE, "id": 1}
+        ajeno = {**LINE, "id": 2, "project_id": [999, "Ajeno"], "unit_amount": 3.0}
+        resumen = self._sheets([propio, ajeno])["Resumen"]
+
+        totales = resumen[resumen["empleado"] == "TOTAL"].set_index("origen")["horas"]
+        assert totales["En mis proyectos"] == 2.0
+        assert totales["Equipo en otros proyectos"] == 3.0
+
+    def test_sin_horas_no_falla(self):
+        sheets = self._sheets([])
+        assert sheets["Horas"].empty and sheets["Equipo en otros proyectos"].empty
+
+
 def _task(id_, name, parent=None, parent_name=None):
     return TaskWithParentInfo(
         id=id_,
@@ -83,6 +122,7 @@ class TestExportGestionInterna:
         timesheet = Mock()
         timesheet.get_team_users.return_value = [{"id": 7}]
         timesheet.all_by_employees_with_requester_user_id.return_value = lines
+        timesheet.get_managed_project_ids.return_value = [152]
         employee = Mock()
         employee.get_user_id_by_employee_id.return_value = 42
         task_gw = Mock()
