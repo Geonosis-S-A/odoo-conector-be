@@ -18,7 +18,7 @@ class OdooTaskGateway(TaskGateway):
             "project.task",
             "search_read",
             [domain],
-            {"fields": ["id", "name", "project_id", "state", "child_ids", "parent_id"]},
+            {"fields": ["id", "name", "project_id", "state", "child_ids", "parent_id"], "context": {"lang": "es_AR"}},
         )
 
         if not tasks:
@@ -57,7 +57,7 @@ class OdooTaskGateway(TaskGateway):
             "project.project",
             "search_read",
             [domain],
-            {"fields": ["id", "name"]},
+            {"fields": ["id", "name"], "context": {"lang": "es_AR"}},
         )
 
         if not project:
@@ -81,7 +81,7 @@ class OdooTaskGateway(TaskGateway):
                     "project.task",
                     "read",
                     [task_ids],
-                    {"fields": ["id", "name", "parent_id", "project_id"]},
+                    {"fields": ["id", "name", "parent_id", "project_id"], "context": {"lang": "es_AR"}},
                 ),
             )
             
@@ -104,7 +104,7 @@ class OdooTaskGateway(TaskGateway):
                         "project.task",
                         "read",
                         [parent_ids],
-                        {"fields": ["id", "name", "project_id"]},
+                        {"fields": ["id", "name", "project_id"], "context": {"lang": "es_AR"}},
                     ),
                 )
                 
