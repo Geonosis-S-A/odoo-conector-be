@@ -183,6 +183,7 @@ class OdooTimesheetLineGateway(TimesheetLineGateway):
                 "search_read",
                 [domain],
                 {
+                    "context": {"lang": "es_AR"},
                     "fields": [
                         "name",
                         "date",
@@ -225,6 +226,7 @@ class OdooTimesheetLineGateway(TimesheetLineGateway):
                 "search_read",
                 [domain],
                 {
+                    "context": {"lang": "es_AR"},
                     "fields": [
                         "name",
                         "date",
@@ -323,6 +325,7 @@ class OdooTimesheetLineGateway(TimesheetLineGateway):
                 "read",
                 [timesheet_line_id],
                 {
+                    "context": {"lang": "es_AR"},
                     "fields": [
                         "id",
                         "name",
@@ -363,6 +366,7 @@ class OdooTimesheetLineGateway(TimesheetLineGateway):
                 "read",
                 [timesheet_line_ids],  # Lista de IDs para buscar
                 {
+                    "context": {"lang": "es_AR"},
                     "fields": [
                         "id",
                         "name",
@@ -493,6 +497,7 @@ class OdooTimesheetLineGateway(TimesheetLineGateway):
                 [subordinates_domain],  # El filtro se pasa como una lista de argumentos
                 {
                     # El diccionario de opciones donde especificamos qué queremos
+                    "context": {"lang": "es_AR"},
                     "fields": [
                         "id",  # El ID del empleado (el "employee_id" que buscas)
                         "name",  # El nombre completo del empleado
@@ -628,6 +633,7 @@ class OdooTimesheetLineGateway(TimesheetLineGateway):
                     "search_read",
                     [domain],
                     {
+                        "context": {"lang": "es_AR"},
                         "fields": [
                             "id",
                             "name",
@@ -705,6 +711,7 @@ class OdooTimesheetLineGateway(TimesheetLineGateway):
                 "search_read",
                 [domain],
                 {
+                    "context": {"lang": "es_AR"},
                     "fields": [
                         "name",
                         "date",
