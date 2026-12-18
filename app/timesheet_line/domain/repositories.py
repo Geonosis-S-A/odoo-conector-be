@@ -99,8 +99,11 @@ class TimesheetLineGateway(ABC):
     ) -> List[Dict[str, Any]]: ...
 
     @abstractmethod
-    def get_projects_active_status(self, project_ids: list[int]) -> Dict[int, bool]:
-        """Devuelve {project_id: active}; active=False si está archivado."""
+    def get_projects_status(self, project_ids: list[int]) -> Dict[int, Dict[str, Any]]:
+        """Devuelve {project_id: {"active": bool, "stage": str | None}}.
+
+        active=False si está archivado; stage es el nombre de la etapa.
+        """
         ...
 
 

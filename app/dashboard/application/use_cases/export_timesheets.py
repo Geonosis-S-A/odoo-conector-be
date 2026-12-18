@@ -121,8 +121,9 @@ class ExportTimesheetsByTeamUseCase:
     def list_projects(self, date_from: date, date_to: date) -> List[dict]:
         """Proyectos con horas en el rango (los que podrían ir en el Excel).
 
-        Devuelve ``{id, name, active}`` ordenados por nombre; ``active`` es
-        False para los proyectos archivados en Odoo.
+        Devuelve ``{id, name, active, stage}`` ordenados por nombre; ``active``
+        es False para los proyectos archivados en Odoo y ``stage`` es el nombre
+        de su etapa (To Do, In Progress, Done, Cancelled...).
         """
         names: Dict[int, str] = {}
         for line in self._fetch_team_lines(date_from, date_to):
@@ -131,11 +132,16 @@ class ExportTimesheetsByTeamUseCase:
                 names[project[0]] = project[1]
         if not names:
             return []
-        active_by_id = self.timesheet_line_gateway.get_projects_active_status(
+        status_by_id = self.timesheet_line_gateway.get_projects_status(
             list(names.keys())
         )
         projects = [
-            {"id": pid, "name": name, "active": active_by_id.get(pid, True)}
+            {
+                "id": pid,
+                "name": name,
+                "active": status_by_id.get(pid, {}).get("active", True),
+                "stage": status_by_id.get(pid, {}).get("stage"),
+            }
             for pid, name in names.items()
         ]
         return sorted(projects, key=lambda p: p["name"].lower())

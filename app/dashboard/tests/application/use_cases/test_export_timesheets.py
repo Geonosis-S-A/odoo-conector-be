@@ -104,15 +104,18 @@ class TestExportTimesheetsByTeamUseCase:
             LINE,
             otro,
         ]
-        timesheet.get_projects_active_status.return_value = {152: True, 200: False}
+        timesheet.get_projects_status.return_value = {
+            152: {"active": True, "stage": "In Progress"},
+            200: {"active": False, "stage": "In Progress"},
+        }
 
         projects = self._use_case(gateways).list_projects(
             date(2024, 1, 1), date(2024, 1, 31)
         )
 
         assert projects == [
-            {"id": 200, "name": "Archivado_v1", "active": False},
-            {"id": 152, "name": "Proyecto", "active": True},
+            {"id": 200, "name": "Archivado_v1", "active": False, "stage": "In Progress"},
+            {"id": 152, "name": "Proyecto", "active": True, "stage": "In Progress"},
         ]
 
 

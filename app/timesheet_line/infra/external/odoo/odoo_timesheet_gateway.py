@@ -662,8 +662,8 @@ class OdooTimesheetLineGateway(TimesheetLineGateway):
         except Exception as e:
             raise Exception(f"Error al obtener timesheet por tarea/proyecto: {str(e)}")
 
-    def get_projects_active_status(self, project_ids: list[int]) -> Dict[int, bool]:
-        """Devuelve {project_id: active}; incluye proyectos archivados."""
+    def get_projects_status(self, project_ids: list[int]) -> Dict[int, Dict[str, Any]]:
+        """Devuelve {project_id: {"active", "stage"}}; incluye archivados."""
         if not project_ids:
             return {}
         projects = self.odoo_client["models"].execute_kw(
@@ -673,9 +673,18 @@ class OdooTimesheetLineGateway(TimesheetLineGateway):
             "project.project",
             "search_read",
             [[("id", "in", project_ids)]],
-            {"fields": ["id", "active"], "context": {"active_test": False}},
+            {
+                "fields": ["id", "active", "stage_id"],
+                "context": {"active_test": False, "lang": "es_AR"},
+            },
         )
-        return {p["id"]: bool(p["active"]) for p in projects}
+        return {
+            p["id"]: {
+                "active": bool(p["active"]),
+                "stage": p["stage_id"][1] if p.get("stage_id") else None,
+            }
+            for p in projects
+        }
 
     def all_by_employees_with_requester_user_id(
         self,
