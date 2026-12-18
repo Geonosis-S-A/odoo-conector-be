@@ -215,6 +215,8 @@ class OdooTimesheetLineGateway(TimesheetLineGateway):
             ("employee_id", "in", employee_ids),
             ("date", ">=", date_from.isoformat()),
             ("date", "<=", date_to.isoformat()),
+            # Excluir horas de proyectos archivados
+            ("project_id.active", "=", True),
         ]
         odoo_timesheet_lines = cast(
             List[Dict[str, Any]],
@@ -696,6 +698,8 @@ class OdooTimesheetLineGateway(TimesheetLineGateway):
             # Condiciones de fecha (obligatorias)
             ("date", ">=", date_from.isoformat()),
             ("date", "<=", date_to.isoformat()),
+            # Excluir horas de proyectos archivados
+            ("project_id.active", "=", True),
             # Condición OR: empleados específicos O proyectos gestionados
             "|",
             ("employee_id", "in", employee_ids),
