@@ -95,7 +95,8 @@ class ExportTimesheetsByTeamUseCase:
             max_depth = max(max_depth, len(hierarchy))
         return max_depth
 
-    def execute(self, date_from: date, date_to: date):
+    def _fetch_team_lines(self, date_from: date, date_to: date) -> List[dict]:
+        """Trae las líneas de horas que le corresponden al solicitante."""
         manager_user_id = self.employee_gateway.get_user_id_by_employee_id(
             self.manager_employee_id
         )
@@ -113,11 +114,49 @@ class ExportTimesheetsByTeamUseCase:
             team_employee_ids = [user["id"] for user in users]
 
         # Obtengo los timesheets de los ids que paso y que pertenecen al equipo del manager
-        timesheet_lines = (
-            self.timesheet_line_gateway.all_by_employees_with_requester_user_id(
-                team_employee_ids, date_from, date_to, manager_user_id
-            )
+        return self.timesheet_line_gateway.all_by_employees_with_requester_user_id(
+            team_employee_ids, date_from, date_to, manager_user_id
         )
+
+    def list_projects(self, date_from: date, date_to: date) -> List[dict]:
+        """Proyectos con horas en el rango (los que podrían ir en el Excel).
+
+        Devuelve ``{id, name, active}`` ordenados por nombre; ``active`` es
+        False para los proyectos archivados en Odoo.
+        """
+        names: Dict[int, str] = {}
+        for line in self._fetch_team_lines(date_from, date_to):
+            project = line.get("project_id")
+            if isinstance(project, list) and len(project) > 1:
+                names[project[0]] = project[1]
+        if not names:
+            return []
+        active_by_id = self.timesheet_line_gateway.get_projects_active_status(
+            list(names.keys())
+        )
+        projects = [
+            {"id": pid, "name": name, "active": active_by_id.get(pid, True)}
+            for pid, name in names.items()
+        ]
+        return sorted(projects, key=lambda p: p["name"].lower())
+
+    def execute(
+        self,
+        date_from: date,
+        date_to: date,
+        project_ids: Optional[List[int]] = None,
+    ):
+        timesheet_lines = self._fetch_team_lines(date_from, date_to)
+
+        # Filtro opcional por proyectos; sin él se exporta todo (como siempre).
+        if project_ids is not None:
+            selected = set(project_ids)
+            timesheet_lines = [
+                line
+                for line in timesheet_lines
+                if isinstance(line.get("project_id"), list)
+                and line["project_id"][0] in selected
+            ]
 
         # Obtener precios de empleados si el repositorio está disponible
         price_index = {}
@@ -168,6 +207,24 @@ class ExportTimesheetsByTeamUseCase:
                     list(missing_parent_ids)
                 )
                 tasks_info.update(parent_tasks_info)
+
+        if not timesheet_lines:
+            # Sin horas (p. ej. el filtro de proyectos no deja nada): Excel vacío
+            return pd.DataFrame(
+                columns=[
+                    "empleado",
+                    "proyecto",
+                    "tarea",
+                    "fecha",
+                    "mes",
+                    "año",
+                    "cantidad",
+                    "costo_por_hora",
+                    "costo_por_hora_en_dolares",
+                    "descripcion",
+                    "fecha de carga",
+                ]
+            )
 
         df = pd.DataFrame(timesheet_lines)
 

@@ -98,6 +98,11 @@ class TimesheetLineGateway(ABC):
         self, employee_ids: list[int], date_from: date, date_to: date, requester_user_id: int
     ) -> List[Dict[str, Any]]: ...
 
+    @abstractmethod
+    def get_projects_active_status(self, project_ids: list[int]) -> Dict[int, bool]:
+        """Devuelve {project_id: active}; active=False si está archivado."""
+        ...
+
 
 class TimesheetLineNotificationRepository(ABC):
     @abstractmethod

@@ -379,11 +379,45 @@ async def get_dashboard_summary_by_employee(
         raise
 
 
+@router.get("/export-timesheets/projects")
+async def list_export_projects(
+    date_from: date = Query(..., description="Fecha de inicio del rango (YYYY-MM-DD)"),
+    date_to: date = Query(..., description="Fecha de fin del rango (YYYY-MM-DD)"),
+    timesheet_line_gateway: TimesheetLineGateway = Depends(get_timesheet_gateway),
+    current_user: JWTPayload = Depends(get_current_user),
+    task_gateway: TaskGateway = Depends(get_task_gateway),
+    employee_gateway: EmployeeGateway = Depends(get_employee_gateway),
+    project_assignment_gateway: ProjectAssignmentGateway = Depends(
+        get_project_assignment_gateway
+    ),
+):
+    """Proyectos con horas en el rango, con marca de activo/archivado.
+
+    Sirve para armar el selector de proyectos de la descarga del Excel.
+    """
+    if not user_has_role(current_user["roles"], Roles.approver):
+        raise HTTPException(
+            status_code=403, detail="No tienes permisos para exportar timesheets"
+        )
+    use_case = ExportTimesheetsByTeamUseCase(
+        timesheet_line_gateway,
+        employee_gateway,
+        task_gateway,
+        current_user["user_id"],
+        project_assignment_gateway,
+    )
+    return use_case.list_projects(date_from, date_to)
+
+
 @router.get("/export-timesheets")
 async def export_timesheets(
     date_from: date = Query(..., description="Fecha de inicio del rango (YYYY-MM-DD)"),
     date_to: date = Query(..., description="Fecha de fin del rango (YYYY-MM-DD)"),
     dolar_value: float = Query(0, description="Valor del dólar"),
+    project_ids: Optional[list[int]] = Query(
+        None,
+        description="IDs de proyectos a incluir. Si se omite, se exportan todos.",
+    ),
     timesheet_line_gateway: TimesheetLineGateway = Depends(get_timesheet_gateway),
     current_user: JWTPayload = Depends(get_current_user),
     task_gateway: TaskGateway = Depends(get_task_gateway),
@@ -411,7 +445,7 @@ async def export_timesheets(
         employee_price_repository,
         dolar_value=dolar_value,
     )
-    timesheet_lines_df = use_case.execute(date_from, date_to)
+    timesheet_lines_df = use_case.execute(date_from, date_to, project_ids)
     output = io.BytesIO()
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
         timesheet_lines_df.to_excel(writer, index=False, sheet_name="Horas")

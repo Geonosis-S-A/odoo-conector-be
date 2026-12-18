@@ -61,6 +61,60 @@ class TestExportTimesheetsByTeamUseCase:
             [1, 2], date(2024, 1, 1), date(2024, 1, 31), 42
         )
 
+    def test_filtra_por_proyectos_elegidos(self, gateways):
+        timesheet, _, task, assignment = gateways
+        assignment.is_project_manager_only.return_value = False
+        task.get_tasks_info_with_parents.return_value = {}
+        otro = {**LINE, "id": 2, "project_id": [200, "Archivado_v1"]}
+        timesheet.all_by_employees_with_requester_user_id.return_value = [LINE, otro]
+
+        df = self._use_case(gateways).execute(
+            date(2024, 1, 1), date(2024, 1, 31), project_ids=[152]
+        )
+
+        assert list(df["proyecto"]) == ["Proyecto"]
+
+    def test_sin_filtro_exporta_todos(self, gateways):
+        timesheet, _, task, assignment = gateways
+        assignment.is_project_manager_only.return_value = False
+        task.get_tasks_info_with_parents.return_value = {}
+        otro = {**LINE, "id": 2, "project_id": [200, "Archivado_v1"]}
+        timesheet.all_by_employees_with_requester_user_id.return_value = [LINE, otro]
+
+        df = self._use_case(gateways).execute(date(2024, 1, 1), date(2024, 1, 31))
+
+        assert sorted(df["proyecto"]) == ["Archivado_v1", "Proyecto"]
+
+    def test_filtro_sin_coincidencias_devuelve_excel_vacio(self, gateways):
+        _, _, _, assignment = gateways
+        assignment.is_project_manager_only.return_value = False
+
+        df = self._use_case(gateways).execute(
+            date(2024, 1, 1), date(2024, 1, 31), project_ids=[999]
+        )
+
+        assert df.empty
+
+    def test_list_projects_marca_archivados(self, gateways):
+        timesheet, _, _, assignment = gateways
+        assignment.is_project_manager_only.return_value = False
+        otro = {**LINE, "id": 2, "project_id": [200, "Archivado_v1"]}
+        timesheet.all_by_employees_with_requester_user_id.return_value = [
+            LINE,
+            LINE,
+            otro,
+        ]
+        timesheet.get_projects_active_status.return_value = {152: True, 200: False}
+
+        projects = self._use_case(gateways).list_projects(
+            date(2024, 1, 1), date(2024, 1, 31)
+        )
+
+        assert projects == [
+            {"id": 200, "name": "Archivado_v1", "active": False},
+            {"id": 152, "name": "Proyecto", "active": True},
+        ]
+
 
 from app.task.domain.models import TaskWithParentInfo
 
